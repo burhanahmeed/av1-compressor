@@ -25,7 +25,7 @@
 
 // Public API exports
 pub use encoder::{Encoder, EncoderConfig, EncoderError, EncodedFrame};
-pub use frame::{Frame, FrameType};
+pub use frame::{Frame, FrameType, Plane, PlaneConfig};
 
 // Module declarations
 mod encoder;

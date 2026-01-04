@@ -30,7 +30,7 @@ tracing = "0.1"
 # Optional: Rav1e integration for reference
 rav1e = { version = "0.7", optional = true }
 
-# Video I/O
+# Video I/O (pure Rust YUV format)
 y4m = { version = "0.8", optional = true }
 
 [dev-dependencies]
