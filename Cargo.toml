@@ -43,9 +43,9 @@ benchmark = []
 reference-compare = ["rav1e"]
 video-io = ["y4m"]
 
-[[bench]]
-name = "encode_benchmark"
-harness = false
+# [[bench]]
+# name = "encode_benchmark"
+# harness = false
 
 [profile.release]
 opt-level = 3
