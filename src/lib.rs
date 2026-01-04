@@ -42,3 +42,6 @@ mod filmgrain;
 
 // MP4 I/O module (pure Rust, no external deps)
 pub mod mp4;
+
+// H.264 decoder module (baseline profile, I-frames only)
+pub mod h264;

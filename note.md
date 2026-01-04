@@ -10,11 +10,11 @@
 
 
 ```
-Total cost:            $14.38 (costs may be inaccurate due to usage of unknown models)
-     Total duration (API):  1h 3m 35s
-     Total duration (wall): 1h 46m 6s
-     Total code changes:    10640 lines added, 605 lines removed
+  Total cost:            $17.17 (costs may be inaccurate due to usage of unknown models)
+     Total duration (API):  1h 20m 44s
+     Total duration (wall): 2h 47m 37s
+     Total code changes:    12909 lines added, 668 lines removed
      Usage by model:
-              glm-4.5-air:  299.8k input, 13.9k output, 1.8m cache read, 0 cache write ($1.66)
-                  glm-4.7:  719.0k input, 146.0k output, 27.9m cache read, 0 cache write ($12.72)
+              glm-4.5-air:  303.5k input, 14.7k output, 1.8m cache read, 0 cache write ($1.68)
+                  glm-4.7:  905.3k input, 181.2k output, 33.5m cache read, 0 cache write ($15.48)
 ```
