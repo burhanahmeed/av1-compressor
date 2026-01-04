@@ -139,6 +139,73 @@ impl Frame {
             v_plane: self.v_plane.clone(),
         }
     }
+
+    /// Create a frame from raw YUV 4:2:0 data.
+    ///
+    /// # Parameters
+    /// - `width`: Frame width in pixels
+    /// - `height`: Frame height in pixels
+    /// - `y_data`: Y plane data (full resolution)
+    /// - `u_data`: U plane data (half resolution)
+    /// - `v_data`: V plane data (half resolution)
+    /// - `y_stride`: Stride of Y plane in bytes
+    /// - `uv_stride`: Stride of UV planes in bytes
+    pub fn from_yuv_bytes(
+        width: u32,
+        height: u32,
+        y_data: &[u8],
+        u_data: &[u8],
+        v_data: &[u8],
+        y_stride: usize,
+        uv_stride: usize,
+    ) -> Self {
+        let y_cfg = PlaneConfig::with_stride(width, height, y_stride as u32);
+        let uv_cfg = PlaneConfig::with_stride(width / 2, height / 2, uv_stride as u32);
+
+        let mut y_plane = Plane::new(y_cfg);
+        let mut u_plane = Plane::new(uv_cfg);
+        let mut v_plane = Plane::new(uv_cfg);
+
+        // Copy Y plane
+        for y in 0..height {
+            let src_start = y as usize * y_stride;
+            let src_end = src_start + width as usize;
+            if src_end <= y_data.len() {
+                let row = y_plane.row_mut(y);
+                row.copy_from_slice(&y_data[src_start..src_end]);
+            }
+        }
+
+        // Copy U plane
+        let uv_height = height / 2;
+        let uv_width = width / 2;
+        for y in 0..uv_height {
+            let src_start = y as usize * uv_stride;
+            let src_end = src_start + uv_width as usize;
+            if src_end <= u_data.len() {
+                let row = u_plane.row_mut(y);
+                row.copy_from_slice(&u_data[src_start..src_end]);
+            }
+        }
+
+        // Copy V plane
+        for y in 0..uv_height {
+            let src_start = y as usize * uv_stride;
+            let src_end = src_start + uv_width as usize;
+            if src_end <= v_data.len() {
+                let row = v_plane.row_mut(y);
+                row.copy_from_slice(&v_data[src_start..src_end]);
+            }
+        }
+
+        Self {
+            width,
+            height,
+            y_plane,
+            u_plane,
+            v_plane,
+        }
+    }
 }
 
 /// A single color plane (Y, U, or V).

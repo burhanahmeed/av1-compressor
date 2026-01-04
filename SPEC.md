@@ -694,13 +694,21 @@ reference-compare = ["rav1e"]
 ## Implementation Phases
 
 ### Phase 1: Foundation (MVP)
-- [ ] Project structure and basic types
-- [ ] Frame/superblock data structures
-- [ ] Simple partitioning (uniform 64x64 blocks)
-- [ ] Basic intra prediction (DC, V, H modes only)
-- [ ] DCT transform
-- [ ] Simple uniform quantization
-- [ ] Basic bitstream output
+- [x] Project structure and basic types
+- [x] Frame/superblock data structures
+- [x] Simple partitioning (uniform 64x64 blocks)
+- [x] Basic intra prediction (DC, V, H, Smooth modes)
+- [x] DCT transform (4x4, 8x8 implementations)
+- [x] Simple uniform quantization
+- [x] Basic bitstream output
+- [x] Mode decision with SSE
+- [x] Residual calculation
+- [x] Main encoding pipeline integration
+- [x] YUV input helper
+- [ ] Optimize entropy encoding for large coefficient arrays
+- [ ] Ensure entropy coding produces valid bitstream
+- [ ] Fix OBU bitstream output for AV1 compliance
+- [ ] Verify output with reference decoder
 
 **Deliverable**: Can encode frames at very low quality, produces valid-ish bitstream
 

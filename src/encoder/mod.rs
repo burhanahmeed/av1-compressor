@@ -9,6 +9,7 @@ pub use builder::EncoderConfig;
 pub use state::EncoderState;
 
 use crate::frame::{Frame, FrameType};
+use crate::prediction::{IntraMode, predict_intra};
 use thiserror::Error;
 
 /// Result type for encoding operations.
@@ -41,6 +42,126 @@ pub enum EncoderError {
     /// Internal encoder error.
     #[error("internal encoder error: {0}")]
     Internal(String),
+}
+
+/// Mode decision result.
+pub struct ModeDecision {
+    /// Selected intra mode.
+    pub mode: IntraMode,
+
+    /// Predicted pixel values.
+    pub prediction: Vec<i16>,
+
+    /// SSE (Sum of Squared Errors) for this mode.
+    pub sse: i64,
+}
+
+/// Encoded block data for entropy coding.
+pub struct EncodedBlock {
+    /// Block coordinates in frame.
+    pub block_index: (u32, u32),
+
+    /// Selected intra prediction mode.
+    pub mode: IntraMode,
+
+    /// Quantized transform coefficients.
+    pub coefficients: Vec<i32>,
+}
+
+/// Select the best intra mode for a 64x64 block using SSE.
+///
+/// Tries all 4 basic intra modes (DC, V, H, Smooth) and selects the one
+/// with the lowest SSE.
+pub fn select_best_intra_mode(
+    block_x: u32,
+    block_y: u32,
+    block_size: u32,
+    frame: &Frame,
+) -> ModeDecision {
+    const BLOCK_SIZE: u32 = 64;
+
+    let modes = [
+        IntraMode::DC,
+        IntraMode::V,
+        IntraMode::H,
+        IntraMode::Smooth,
+    ];
+
+    let mut best_mode = IntraMode::DC;
+    let mut best_sse = i64::MAX;
+    let mut best_prediction = Vec::new();
+
+    for mode in modes {
+        let prediction = predict_intra(mode, block_x, block_y, block_size, frame);
+        let sse = calculate_sse_frame(frame, block_x, block_y, &prediction);
+
+        if sse < best_sse {
+            best_sse = sse;
+            best_mode = mode;
+            best_prediction = prediction;
+        }
+    }
+
+    ModeDecision {
+        mode: best_mode,
+        prediction: best_prediction,
+        sse: best_sse,
+    }
+}
+
+/// Calculate SSE (Sum of Squared Errors) between original frame and prediction.
+///
+/// Only considers pixels within the actual frame bounds.
+fn calculate_sse_frame(
+    frame: &Frame,
+    block_x: u32,
+    block_y: u32,
+    prediction: &[i16],
+) -> i64 {
+    let mut sse = 0i64;
+    let block_size = 64;
+
+    for dy in 0..block_size {
+        for dx in 0..block_size {
+            let x = block_x + dx;
+            let y = block_y + dy;
+
+            if x < frame.width && y < frame.height {
+                let original = frame.get_y(x, y) as i16;
+                let pred = prediction[(dy * block_size + dx) as usize];
+                let diff = original - pred;
+                sse += (diff as i64) * (diff as i64);
+            }
+        }
+    }
+
+    sse
+}
+
+/// Calculate residual (original - prediction) for a block.
+pub fn calculate_residual(
+    frame: &Frame,
+    block_x: u32,
+    block_y: u32,
+    prediction: &[i16],
+) -> Vec<i16> {
+    let block_size = 64;
+    let mut residual = vec![0i16; (block_size * block_size) as usize];
+
+    for dy in 0..block_size {
+        for dx in 0..block_size {
+            let x = block_x + dx;
+            let y = block_y + dy;
+            let idx = (dy * block_size + dx) as usize;
+
+            if x < frame.width && y < frame.height {
+                let original = frame.get_y(x, y) as i16;
+                residual[idx] = original - prediction[idx];
+            }
+        }
+    }
+
+    residual
 }
 
 /// Main AV1 encoder.
@@ -80,12 +201,59 @@ impl Encoder {
             });
         }
 
-        // Determine frame type
+        // Determine frame type (always Key for Phase 1 MVP)
         let frame_type = self.determine_frame_type();
 
-        // TODO: Implement actual encoding pipeline
-        // For now, return placeholder data
-        let bitstream = vec![0u8; 1024];
+        // Step 1: Partition frame into 64x64 blocks
+        use crate::partition::partition_frame;
+        let superblocks = partition_frame(&frame, &self.config)?;
+
+        // Step 2-5: Process each superblock
+        let mut quantized_blocks = Vec::new();
+        let tx_size = crate::transform::TransformSize::Tx64x64;
+
+        for (sb_idx, sb) in superblocks.iter().enumerate() {
+            let sb_origin = sb.origin();
+            let sb_x = sb_origin.0;
+            let sb_y = sb_origin.1;
+
+            // Process each block in the superblock
+            for block in &sb.blocks {
+                let block_x = sb_x + block.x as u32;
+                let block_y = sb_y + block.y as u32;
+                let block_size = block.size();
+
+                // Step 2: Mode decision - select best intra mode using SSE
+                let mode_decision = select_best_intra_mode(block_x, block_y, block_size, &frame);
+
+                // Step 3: Calculate residual (original - prediction)
+                let residual = calculate_residual(&frame, block_x, block_y, &mode_decision.prediction);
+
+                // Step 4: Apply forward DCT transform
+                use crate::transform::forward_dct;
+                let coefficients = forward_dct(&residual, block_size);
+
+                // Step 5: Quantize coefficients
+                use crate::quantization::quantize;
+                let quantized = quantize(&coefficients, self.config.base_qindex, tx_size);
+
+                // Store block encoding data for entropy coding
+                quantized_blocks.push(EncodedBlock {
+                    block_index: (block_x, block_y),
+                    mode: mode_decision.mode,
+                    coefficients: quantized,
+                });
+            }
+            eprintln!("Processed superblock {}/{}", sb_idx + 1, superblocks.len());
+        }
+
+        // Step 6: Entropy encode all blocks
+        use crate::entropy::encode_blocks_with_modes;
+        let entropy_data = encode_blocks_with_modes(&quantized_blocks, frame_type)?;
+
+        // Step 7: Pack into OBU bitstream
+        use crate::bitstream::pack_bitstream;
+        let bitstream = pack_bitstream(entropy_data, frame_type, &self.config)?;
 
         let encoded = EncodedFrame {
             data: bitstream,

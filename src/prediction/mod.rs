@@ -1,6 +1,6 @@
 //! Frame prediction (intra and inter).
 
-mod intra;
+pub mod intra;
 mod inter;
 pub mod motion;
 

@@ -113,7 +113,14 @@ impl CdfTable {
     /// Create a uniform distribution over n symbols.
     pub fn uniform(n: u32) -> Self {
         let total = 32768u16; // 16-bit precision
-        let step = total / n as u16;
+
+        // Handle edge case where n is very large
+        let n = if n == 0 { 1 } else { n.min(32768) };
+        let step = if n <= total as u32 {
+            total / n as u16
+        } else {
+            1 // Minimum step of 1
+        };
 
         let mut values = Vec::with_capacity((n + 1) as usize);
         let mut cum = 0u16;
