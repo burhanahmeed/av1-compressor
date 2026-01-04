@@ -425,14 +425,29 @@ impl Mp4Parser {
 
     /// Parse tkhd box (track header).
     fn parse_tkhd(&self, data: &[u8]) -> ParseResult<(u32, u32)> {
-        if data.len() < 92 {
-            return Err(ParseError::InvalidData("tkhd too short".to_string()));
+        // data is the payload (after 8-byte header)
+        // Version 0: 84 bytes minimum (92 - 8)
+        // Version 1: 96 bytes minimum (104 - 8)
+        if data.len() < 84 {
+            return Err(ParseError::InvalidData(format!("tkhd too short: {} bytes (need at least 84)", data.len())));
         }
 
         let version = data[0];
 
-        // Width and height are at fixed offset (16.16 fixed point)
-        let offset = if version == 1 { 80 } else { 72 };
+        // Width and height offset in payload (after 8-byte header)
+        // Offsets in payload:
+        //   0:   version/flags (4)
+        //   4:   creation_time (4) / 8 for v1
+        //   8/12: modification_time (4) / 8 for v1
+        //   12/20: track_id (4)
+        //   16/24: reserved (4)
+        //   20/28: duration (4) / 8 for v1
+        //   24/36: reserved (8)
+        //   32/44: layer (2), alternate_group (2), volume (2), reserved (2)
+        //   40/52: matrix (36)
+        //   76/88: width (4)
+        //   80/92: height (4)
+        let offset = if version == 1 { 88 } else { 76 };
 
         let width_raw = u32::from_be_bytes([data[offset], data[offset + 1], data[offset + 2], data[offset + 3]]);
         let height_raw = u32::from_be_bytes([data[offset + 4], data[offset + 5], data[offset + 6], data[offset + 7]]);
