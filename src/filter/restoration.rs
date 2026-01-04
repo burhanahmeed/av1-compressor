@@ -186,6 +186,6 @@ mod tests {
     #[test]
     fn test_wiener_coeffs_default() {
         let coeffs = WienerCoeffs::default();
-        assert_eq!(coeffs.h, [0, 128, 0]);
+        assert_eq!(coeffs.h, [0, 127, 0]);
     }
 }

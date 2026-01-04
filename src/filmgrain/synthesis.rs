@@ -120,6 +120,7 @@ fn gaussian_noise(rng: &mut SimpleRng) -> i16 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Frame;
 
     #[test]
     fn test_synthesize_grain_disabled() {

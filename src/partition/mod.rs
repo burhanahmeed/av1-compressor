@@ -42,7 +42,7 @@ mod tests {
     #[test]
     fn test_partition_counts() {
         // 192x1080 frame -> 3x17 64x64 blocks (ceiling)
-        assert_eq!(192.div_ceil(64), 3);
-        assert_eq!(1080.div_ceil(64), 17);
+        assert_eq!(192u32.div_ceil(64), 3);
+        assert_eq!(1080u32.div_ceil(64), 17);
     }
 }

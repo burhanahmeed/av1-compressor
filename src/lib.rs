@@ -39,3 +39,6 @@ mod entropy;
 mod bitstream;
 mod tile;
 mod filmgrain;
+
+// MP4 I/O module (pure Rust, no external deps)
+pub mod mp4;
