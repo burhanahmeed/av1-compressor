@@ -1,0 +1,57 @@
+[package]
+name = "av1-compressor"
+version = "0.1.0"
+edition = "2021"
+description = "A performant AV1 video compression library in Rust"
+license = "MIT"
+repository = "https://github.com/yourusername/av1-compressor"
+readme = "README.md"
+keywords = ["av1", "video", "codec", "compression", "encoder"]
+categories = ["multimedia::video", "multimedia::encoding"]
+
+[dependencies]
+# Parallel processing
+rayon = "1.10"
+
+# SIMD for transforms/quantization
+wide = "0.7"
+
+# Efficient containers
+ahash = "0.8"
+
+# Error handling
+thiserror = "1.0"
+anyhow = "1.0"
+
+# Logging
+log = "0.4"
+tracing = "0.1"
+
+# Optional: Rav1e integration for reference
+rav1e = { version = "0.7", optional = true }
+
+# Video I/O
+y4m = { version = "0.8", optional = true }
+
+[dev-dependencies]
+criterion = "0.5"
+proptest = "1.4"
+
+[features]
+default = []
+benchmark = []
+reference-compare = ["rav1e"]
+video-io = ["y4m"]
+
+[[bench]]
+name = "encode_benchmark"
+harness = false
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+
+[profile.bench]
+inherits = "release"
