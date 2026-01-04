@@ -247,10 +247,11 @@ impl Encoder {
             eprintln!("Processed superblock {}/{}", sb_idx + 1, superblocks.len());
         }
 
+        eprintln!("Step 6: Entropy encoding {} blocks...", quantized_blocks.len());
         // Step 6: Entropy encode all blocks
         use crate::entropy::encode_blocks_with_modes;
         let entropy_data = encode_blocks_with_modes(&quantized_blocks, frame_type)?;
-
+        eprintln!("Step 7: Packing bitstream...");
         // Step 7: Pack into OBU bitstream
         use crate::bitstream::pack_bitstream;
         let bitstream = pack_bitstream(entropy_data, frame_type, &self.config)?;

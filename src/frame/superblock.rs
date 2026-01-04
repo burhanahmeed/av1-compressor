@@ -7,7 +7,7 @@ use crate::{
     transform::TransformType,
 };
 
-/// AV1 superblock (always 128x128 pixels in SB-128 mode).
+/// AV1 superblock (64x64 pixels for MVP).
 #[derive(Debug)]
 pub struct Superblock {
     /// Superblock X coordinate (in superblock units).
@@ -43,8 +43,9 @@ impl Superblock {
     }
 
     /// Get the pixel coordinates of this superblock's origin.
+    /// Superblocks are 64x64 pixels for this MVP implementation.
     pub fn origin(&self) -> (u32, u32) {
-        (self.x * 128, self.y * 128)
+        (self.x * 64, self.y * 64)
     }
 
     /// Add a block to this superblock.

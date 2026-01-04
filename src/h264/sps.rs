@@ -79,11 +79,13 @@ impl SeqParameterSet {
         // seq_parameter_set_id
         let sps_id = reader.read_ue()?;
 
-        // chroma_format_idc (for profiles 66, 77, 88)
+        // chroma_format_idc (for profiles 66, 77, 88 - Baseline, Main, Extended)
+        // For High Profile (100, 110, 122, etc.), chroma_format_idc is also present
         let chroma_format_idc = if profile_idc == 66 || profile_idc == 77 || profile_idc == 88 {
-            reader.read_ue()?
+            1 // Baseline, Main, Extended profiles use 4:2:0
         } else {
-            0 // High profiles require different parsing
+            // High Profile: read chroma_format_idc from bitstream
+            reader.read_ue()?
         };
 
         let separate_colour_plane_flag = if chroma_format_idc == 3 {

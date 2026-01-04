@@ -48,6 +48,9 @@ pub struct Mp4File {
 
     /// Frame/sample offsets within video_data
     pub frame_offsets: Vec<u64>,
+
+    /// AVC decoder configuration record (for H.264)
+    pub avcc: Option<crate::mp4::boxes::AvcCBox>,
 }
 
 impl Mp4File {
@@ -147,12 +150,13 @@ impl BoxHeader {
 }
 
 /// Track information from parsing.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct TrakInfo {
     width: u32,
     height: u32,
     codec: [u8; 4],
     sample_count: u32,
+    avcc: Option<Vec<u8>>,  // Raw avcC box data
 }
 
 /// MP4 Parser.
@@ -189,6 +193,7 @@ impl Mp4Parser {
         let mut video_data = Vec::new();
         let mut frame_sizes = Vec::new();
         let mut frame_offsets = Vec::new();
+        let mut parsed_avcc = None;
 
         let mut pos = 0;
         while pos + 8 <= buffer.len() {
@@ -212,7 +217,22 @@ impl Mp4Parser {
                 }
                 b"moov" => {
                     tracing::debug!("Found moov box");
-                    metadata = Some(self.parse_moov(&buffer[payload_start..payload_end])?);
+                    let (meta, avcc_raw) = self.parse_moov(&buffer[payload_start..payload_end])?;
+                    metadata = Some(meta);
+
+                    // Parse avcC box if found
+                    if let Some(avcc_bytes) = avcc_raw {
+                        use crate::mp4::boxes::AvcCBox;
+                        match AvcCBox::parse(&avcc_bytes) {
+                            Ok(avcc) => {
+                                tracing::info!("Parsed avcC: {} SPS, {} PPS", avcc.num_sps, avcc.num_pps);
+                                parsed_avcc = Some(avcc);
+                            }
+                            Err(e) => {
+                                tracing::warn!("Failed to parse avcC box: {}", e);
+                            }
+                        }
+                    }
                 }
                 b"mdat" => {
                     tracing::debug!("Found mdat box");
@@ -243,6 +263,7 @@ impl Mp4Parser {
             video_data,
             frame_sizes,
             frame_offsets,
+            avcc: parsed_avcc,
         })
     }
 
@@ -278,7 +299,7 @@ impl Mp4Parser {
     }
 
     /// Parse the moov box to extract metadata.
-    fn parse_moov(&self, data: &[u8]) -> ParseResult<Mp4Metadata> {
+    fn parse_moov(&self, data: &[u8]) -> ParseResult<(Mp4Metadata, Option<Vec<u8>>)> {
         let mut pos = 0;
 
         let mut width = 0;
@@ -287,6 +308,7 @@ impl Mp4Parser {
         let mut duration = 0u64;
         let mut codec = [0u8; 4];
         let mut frame_count = 1u32;
+        let mut avcc_data = None;
 
         while pos + 8 <= data.len() {
             let size = u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]) as u64;
@@ -310,6 +332,7 @@ impl Mp4Parser {
                     height = trak_info.height;
                     codec = trak_info.codec;
                     frame_count = trak_info.sample_count;
+                    avcc_data = trak_info.avcc;
                 }
                 _ => {}
             }
@@ -325,7 +348,7 @@ impl Mp4Parser {
         };
         let fps_den = 1;
 
-        Ok(Mp4Metadata {
+        let metadata = Mp4Metadata {
             width,
             height,
             timescale,
@@ -334,7 +357,9 @@ impl Mp4Parser {
             fps_den,
             codec: BoxType::new(codec[0], codec[1], codec[2], codec[3]),
             frame_count,
-        })
+        };
+
+        Ok((metadata, avcc_data))
     }
 
     /// Parse mvhd box (movie header).
@@ -385,6 +410,7 @@ impl Mp4Parser {
         let mut height = 0;
         let mut codec = [0u8; 4];
         let mut sample_count = 1u32;
+        let mut avcc = None;
 
         while pos + 8 <= data.len() {
             let size = u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]) as usize;
@@ -404,10 +430,16 @@ impl Mp4Parser {
                     height = tkhd_info.1;
                 }
                 b"mdia" => {
-                    tracing::debug!("Found mdia box");
+                    eprintln!("DEBUG: Found mdia box, payload size = {} bytes", payload_end - payload_start);
                     let mdia_info = self.parse_mdia(&data[payload_start..payload_end])?;
                     codec = mdia_info.0;
                     sample_count = mdia_info.1;
+
+                    // Search for avcC in the mdia payload
+                    let mdia_payload = &data[payload_start..payload_end];
+                    eprintln!("DEBUG: Searching for avcC in mdia payload of {} bytes", mdia_payload.len());
+                    avcc = self.search_avcc(mdia_payload);
+                    eprintln!("DEBUG: avcC search result: {}", avcc.is_some());
                 }
                 _ => {}
             }
@@ -420,7 +452,136 @@ impl Mp4Parser {
             height,
             codec,
             sample_count,
+            avcc,
         })
+    }
+
+    /// Search for avcC box within a data range.
+    fn search_avcc(&self, data: &[u8]) -> Option<Vec<u8>> {
+        let mut pos = 0;
+
+        // For debugging: show first few bytes
+        let preview_len = data.len().min(32);
+        let preview: Vec<u8> = data[..preview_len].to_vec();
+        eprintln!("  search_avcc: starting, data.len()={}, first 32 bytes: {:02x?}",
+            data.len(), preview);
+
+        while pos + 8 <= data.len() {
+            let size = u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]) as usize;
+
+            // Handle size=0 (extends to end of file) - for recursive search, use remaining
+            let actual_size = if size == 0 { data.len() - pos } else { size };
+
+            let box_type = &data[pos + 4..pos + 8];
+            let box_type_str = String::from_utf8_lossy(box_type);
+
+            eprintln!("  search_avcc: pos={}, box='{}', size={}", pos, box_type_str, actual_size);
+
+            if box_type == b"avcC" {
+                // Found avcC box - extract payload (after 8-byte header)
+                // size includes header, so payload is from pos+8 to pos+size
+                let payload_start = pos + 8;
+                let payload_end = pos + actual_size;
+                eprintln!("  search_avcc: FOUND avcC! Payload size = {} bytes", payload_end - payload_start);
+                if payload_end <= data.len() {
+                    return Some(data[payload_start..payload_end].to_vec());
+                }
+            }
+
+            // Handle stsd specially - it has sample entries, not nested boxes
+            if box_type == b"stsd" {
+                // stsd payload structure:
+                // - 4 bytes: version
+                // - 4 bytes: entry_count
+                // - Then sample entries (each starts with size + format)
+                if actual_size >= 16 {
+                    // First entry starts at: pos + 8 (stsd header) + 8 (version + entry_count) = pos + 16
+                    // But wait, pos is already within data, and actual_size includes the 8-byte header
+                    // So entries start at: pos + 8 (header) + 8 (version/entry_count) = pos + 16
+                    let base_offset = pos + 8;  // Skip stsd header to get to payload
+                    let mut entry_pos = base_offset + 8;  // Skip version (4) and entry_count (4)
+
+                    eprintln!("  search_avcc: stsd base_offset={}, entry_pos={}", base_offset, entry_pos);
+
+                    while entry_pos + 8 <= (pos + actual_size).min(data.len()) {
+                        let entry_size = u32::from_be_bytes([
+                            data[entry_pos], data[entry_pos + 1],
+                            data[entry_pos + 2], data[entry_pos + 3]
+                        ]) as usize;
+                        let entry_format = &data[entry_pos + 4..entry_pos + 8];
+                        let entry_format_str = String::from_utf8_lossy(entry_format);
+
+                        eprintln!("  search_avcc: stsd entry '{}' size={} at pos={}", entry_format_str, entry_size, entry_pos);
+
+                        // Check if this is an avc1 entry
+                        if entry_format == b"avc1" {
+                            // avc1 sample entry has fixed structure, then avcC box appears
+                            // The avcC box starts at offset 78 from the entry start (typically)
+                            // But let's search for it by looking for the 'avcC' pattern
+
+                            let entry_end = (entry_pos + entry_size).min(data.len());
+
+                            eprintln!("  search_avcc: searching for avcC in avc1 entry range {}..{}", entry_pos, entry_end);
+
+                            // Search for avcC pattern starting from offset 70 (skip most of the fixed header)
+                            // We don't want to search too early to avoid false matches
+                            let search_start = entry_pos + 70;
+                            for search_pos in search_start..(entry_end.saturating_sub(8)) {
+                                if search_pos + 8 > data.len() {
+                                    break;
+                                }
+
+                                let potential_type = &data[search_pos + 4..search_pos + 8];
+                                if potential_type == b"avcC" {
+                                    let avcc_box_size = u32::from_be_bytes([
+                                        data[search_pos], data[search_pos + 1],
+                                        data[search_pos + 2], data[search_pos + 3]
+                                    ]) as usize;
+
+                                    eprintln!("  search_avcc: FOUND avcC at offset {}! size={}", search_pos, avcc_box_size);
+
+                                    let payload_start = search_pos + 8;
+                                    let payload_end = (search_pos + avcc_box_size).min(data.len());
+                                    eprintln!("  search_avcc: extracting payload {}..{}", payload_start, payload_end);
+                                    return Some(data[payload_start..payload_end].to_vec());
+                                }
+                            }
+                        }
+
+                        if entry_size == 0 {
+                            break;
+                        }
+                        entry_pos += entry_size;
+                    }
+                }
+                pos += actual_size;
+                continue;
+            }
+
+            // Recursively search in container boxes
+            if matches!(box_type, b"moov" | b"trak" | b"mdia" | b"minf" | b"stbl" | b"avc1") {
+                let payload_start = pos + 8;
+                let payload_end = pos + actual_size;
+                if payload_end > data.len() {
+                    eprintln!("  search_avcc: WARNING box {} size {} exceeds data len {}",
+                        box_type_str, payload_end, data.len());
+                } else {
+                    eprintln!("  search_avcc: recursing into container '{}' payload_len={}",
+                        box_type_str, payload_end - payload_start);
+                    if let Some(found) = self.search_avcc(&data[payload_start..payload_end]) {
+                        return Some(found);
+                    }
+                }
+            }
+
+            // Handle size=1 (64-bit size) and size=0 (extends to end)
+            if actual_size == 1 {
+                // Skip 64-bit size boxes (not implemented)
+                break;
+            }
+            pos += actual_size;
+        }
+        None
     }
 
     /// Parse tkhd box (track header).

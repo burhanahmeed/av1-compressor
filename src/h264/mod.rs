@@ -12,11 +12,17 @@ pub mod pps;
 pub mod slice;
 pub mod decoder;
 pub mod bitreader;
+pub mod motion;
+pub mod macroblock;
+pub mod cavlc;
+pub mod intra;
+pub mod transform;
 
 pub use decoder::H264Decoder;
 pub use sps::SeqParameterSet;
 pub use pps::PicParameterSet;
 pub use nal::{NalUnit, NalType};
+pub use motion::{MotionVector, ReferenceFrames, MotionCompensation};
 
 /// H.264 decoder result type.
 pub type H264Result<T> = Result<T, H264Error>;

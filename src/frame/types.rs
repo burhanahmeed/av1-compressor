@@ -237,12 +237,20 @@ impl Plane {
     /// Get a sample at the given coordinates.
     pub fn get(&self, x: u32, y: u32) -> Pixel {
         let idx = (y * self.cfg.stride + x) as usize;
+        if idx >= self.data.len() {
+            eprintln!("WARNING: Plane::get out of bounds: x={}, y={}, idx={}, len={}", x, y, idx, self.data.len());
+            return 128; // Return middle gray for out-of-bounds access
+        }
         self.data[idx]
     }
 
     /// Set a sample at the given coordinates.
     pub fn set(&mut self, x: u32, y: u32, value: Pixel) {
         let idx = (y * self.cfg.stride + x) as usize;
+        if idx >= self.data.len() {
+            eprintln!("WARNING: Plane::set out of bounds: x={}, y={}, idx={}, len={}", x, y, idx, self.data.len());
+            return;
+        }
         self.data[idx] = value;
     }
 

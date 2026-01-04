@@ -15,6 +15,7 @@ pub mod vmhd;
 pub mod dinf;
 pub mod stbl;
 pub mod containers;
+pub mod avcc;
 
 pub use ftyp::FtypBox;
 pub use mdat::MdatBox;
@@ -26,6 +27,7 @@ pub use vmhd::VmhdBox;
 pub use dinf::DinfBox;
 pub use stbl::{StblBox, StsdBox, SttsBox, StscBox, StszBox, StcoBox};
 pub use containers::{MoovBox, TrakBox, MdiaBox, MinfBox};
+pub use avcc::AvcCBox;
 
 /// Four-character box type (e.g., "ftyp", "moov", "mdat")
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

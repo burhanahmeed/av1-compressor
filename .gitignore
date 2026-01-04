@@ -1,3 +1,7 @@
 .claude/
 target/
 target/debug/
+
+test_video.mp4
+
+tmp/
